@@ -183,71 +183,340 @@ function saveHistory() {
 
 function position(e) {
   const r = canvas.getBoundingClientRect();
-  return {
-    x: (e.clientX - r.left) * canvas.width / r.width,
-    y: (e.clientY - r.top) * canvas.height / r.height
-  };
+<style>
+#smart-cutout {
+  display:block;
+  position:relative;
+  width:100%;
+  padding:25px 15px;
+  margin:30px auto;
+  background:#f5f2e9;
+  color:#18251f;
+  box-sizing:border-box;
+  z-index:2;
 }
-
-canvas.addEventListener('pointerdown', e => {
-  if (!original) return;
-  drawing = true;
-  saveHistory();
-  canvas.setPointerCapture(e.pointerId);
-  paint(e);
-});
-
-canvas.addEventListener('pointermove', e => {
-  if (drawing) paint(e);
-});
-
-canvas.addEventListener('pointerup', () => drawing = false);
-canvas.addEventListener('pointercancel', () => drawing = false);
-
-function paint(e) {
-  const p = position(e);
-  const size = Number(document.getElementById('brushSize').value);
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(p.x, p.y, size, 0, Math.PI * 2);
-
-  if (tool === 'erase') {
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.fill();
-  } else {
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.clip();
-    ctx.drawImage(original, 0, 0);
-  }
-  ctx.restore();
+#smart-cutout .cutout-box {
+  max-width:850px;
+  margin:auto;
 }
+#smart-cutout button {
+  padding:11px 17px;
+  margin:5px;
+  border:0;
+  border-radius:7px;
+  background:#173d32;
+  color:white;
+  font-weight:bold;
+}
+#smart-cutout input {
+  max-width:100%;
+}
+#smart-cutout .canvas-area {
+  margin-top:20px;
+  padding:12px;
+  background-color:#ddd;
+  background-image:
+  linear-gradient(45deg,#bbb 25%,transparent 25%),
+  linear-gradient(-45deg,#bbb 25%,transparent 25%),
+  linear-gradient(45deg,transparent 75%,#bbb 75%),
+  linear-gradient(-45deg,transparent 75%,#bbb 75%);
+  background-size:20px 20px;
+  background-position:0 0,0 10px,10px -10px,-10px 0;
+  overflow:hidden;
+  border-radius:10px;
+}
+#cutoutCanvas {
+  display:block;
+  width:100%;
+  height:auto;
+  margin:auto;
+  touch-action:none;
+}
+#cutoutStatus {
+  font-weight:bold;
+  color:#245b46;
+}
+</style>
+
+<section id="smart-cutout">
+<div class="cutout-box">
+
+<h2>Smart Cutout Studio</h2>
+<p>Upload your image and edit the background manually.</p>
+
+<label for="cutoutFile"><b>Choose your image</b></label>
+<br><br>
+
+<input
+type="file"
+id="cutoutFile"
+accept="image/*">
+
+<p id="cutoutStatus">Waiting for image...</p>
+
+<div>
+<button type="button" id="eraseBtn">Erase</button>
+<button type="button" id="restoreBtn">Restore</button>
+<button type="button" id="undoBtn">Undo</button>
+<button type="button" id="resetBtn">Reset</button>
+</div>
+
+<p>
+Brush size:
+<input
+type="range"
+id="brushSize"
+min="5"
+max="150"
+value="30">
+<span id="brushValue">30</span>
+</p>
+
+<div class="canvas-area">
+<canvas id="cutoutCanvas"></canvas>
+</div>
+
+<br>
+
+<button type="button" id="downloadBtn">
+Download Transparent PNG
+</button>
+
+</div>
+</section>
 
 <script>
-document.addEventListener("DOMContentLoaded", function () {
-  const studio = document.getElementById("smart-cutout");
-  const footer = document.querySelector("footer");
+(function(){
 
-  if (studio && footer) {
-    footer.parentNode.insertBefore(studio, footer);
+const fileInput = document.getElementById("cutoutFile");
+const canvas = document.getElementById("cutoutCanvas");
+const ctx = canvas.getContext("2d", {willReadFrequently:true});
+const status = document.getElementById("cutoutStatus");
+
+let originalImage = null;
+let tool = "erase";
+let drawing = false;
+let history = [];
+
+function message(text){
+  status.textContent = text;
+}
+
+fileInput.addEventListener("change", function(){
+
+  const file = this.files && this.files[0];
+
+  if(!file){
+    message("Please select an image.");
+    return;
   }
 
-  if (studio) {
-    studio.style.display = "block";
-    studio.style.position = "relative";
-    studio.style.width = "100%";
-    studio.style.margin = "30px auto";
-    studio.style.zIndex = "1";
+  if(!file.type.startsWith("image/")){
+    message("Please choose a valid image.");
+    return;
   }
 
-  const canvas = document.getElementById("cutoutCanvas");
+  const reader = new FileReader();
 
-  if (canvas) {
-    canvas.style.display = "block";
-    canvas.style.width = "100%";
-    canvas.style.height = "auto";
-    canvas.style.minHeight = "200px";
-  }
+  reader.onload = function(event){
+
+    const img = new Image();
+
+    img.onload = function(){
+
+      const maxDimension = 2000;
+      const scale = Math.min(
+        1,
+        maxDimension / Math.max(img.naturalWidth,img.naturalHeight)
+      );
+
+      canvas.width = Math.round(img.naturalWidth * scale);
+      canvas.height = Math.round(img.naturalHeight * scale);
+
+      originalImage = document.createElement("canvas");
+      originalImage.width = canvas.width;
+      originalImage.height = canvas.height;
+
+      const originalCtx = originalImage.getContext("2d");
+
+      originalCtx.drawImage(
+        img,0,0,canvas.width,canvas.height
+      );
+
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(originalImage,0,0);
+
+      history = [];
+
+      message("Image loaded successfully. Select Erase or Restore.");
+
+      URL.revokeObjectURL(img.src);
+    };
+
+    img.onerror = function(){
+      message("Unable to display this image. Try another image.");
+    };
+
+    img.src = event.target.result;
+  };
+
+  reader.onerror = function(){
+    message("Unable to read the selected image.");
+  };
+
+  reader.readAsDataURL(file);
+
 });
+
+function saveHistory(){
+  if(!canvas.width) return;
+
+  history.push(
+    ctx.getImageData(0,0,canvas.width,canvas.height)
+  );
+
+  if(history.length > 15){
+    history.shift();
+  }
+}
+
+document.getElementById("eraseBtn").onclick = function(){
+  tool = "erase";
+  message("Erase mode selected.");
+};
+
+document.getElementById("restoreBtn").onclick = function(){
+  tool = "restore";
+  message("Restore mode selected.");
+};
+
+document.getElementById("brushSize").oninput = function(){
+  document.getElementById("brushValue").textContent = this.value;
+};
+
+function getPosition(event){
+
+  const rect = canvas.getBoundingClientRect();
+
+  return {
+    x:(event.clientX-rect.left)*canvas.width/rect.width,
+    y:(event.clientY-rect.top)*canvas.height/rect.height
+  };
+
+}
+
+function paint(event){
+
+  const p = getPosition(event);
+  const radius = Number(
+    document.getElementById("brushSize").value
+  );
+
+  ctx.save();
+
+  if(tool === "erase"){
+    ctx.globalCompositeOperation = "destination-out";
+  }else{
+    ctx.globalCompositeOperation = "source-over";
+    ctx.drawImage(originalImage,0,0);
+    ctx.globalCompositeOperation = "destination-in";
+  }
+
+  ctx.beginPath();
+  ctx.arc(p.x,p.y,radius,0,Math.PI*2);
+  ctx.fill();
+
+  ctx.restore();
+
+}
+
+canvas.addEventListener("pointerdown",function(event){
+
+  if(!originalImage) return;
+
+  event.preventDefault();
+
+  drawing = true;
+  saveHistory();
+
+  canvas.setPointerCapture(event.pointerId);
+
+  paint(event);
+
+});
+
+canvas.addEventListener("pointermove",function(event){
+
+  if(!drawing) return;
+
+  event.preventDefault();
+  paint(event);
+
+});
+
+function stopDrawing(){
+  drawing = false;
+}
+
+canvas.addEventListener("pointerup",stopDrawing);
+canvas.addEventListener("pointercancel",stopDrawing);
+
+document.getElementById("undoBtn").onclick = function(){
+
+  if(history.length){
+    ctx.putImageData(history.pop(),0,0);
+    message("Last action undone.");
+  }else{
+    message("Nothing to undo.");
+  }
+
+};
+
+document.getElementById("resetBtn").onclick = function(){
+
+  if(!originalImage) return;
+
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(originalImage,0,0);
+
+  history = [];
+
+  message("Original image restored.");
+
+};
+
+document.getElementById("downloadBtn").onclick = function(){
+
+  if(!originalImage){
+    message("Upload an image first.");
+    return;
+  }
+
+  canvas.toBlob(function(blob){
+
+    if(!blob){
+      message("Unable to export image.");
+      return;
+    }
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = "gabbro-textile-cutout.png";
+    link.click();
+
+    setTimeout(function(){
+      URL.revokeObjectURL(url);
+    },1000);
+
+    message("Transparent PNG downloaded.");
+
+  },"image/png");
+
+};
+
+})();
 </script>
 </body>
 </html>
