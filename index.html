@@ -114,5 +114,132 @@ document.getElementById('repeat').addEventListener('click',createRepeat);
 document.getElementById('download').addEventListener('click',()=>{const a=document.createElement('a');a.download='gabbro-textech-pattern.png';a.href=canvas.toDataURL('image/png');a.click();});
 document.getElementById('bg').addEventListener('input',()=>{if(img&&showing==='original')drawOriginal()});
 </script>
+<section id="smart-cutout" style="padding:25px;background:#f5f2e9;color:#18251f">
+  <h2>03 · Smart Cutout Studio</h2>
+  <p>Upload an image and edit its background manually.</p>
+
+  <input type="file" id="cutoutFile" accept="image/*">
+
+  <p>
+    <button onclick="setTool('erase')">Erase</button>
+    <button onclick="setTool('restore')">Restore</button>
+    <button onclick="undoCutout()">Undo</button>
+    <button onclick="resetCutout()">Reset</button>
+  </p>
+
+  <label>Brush size:
+    <input type="range" id="brushSize" min="5" max="100" value="30">
+  </label>
+
+  <div style="background:repeating-conic-gradient(#ddd 0% 25%,white 0% 50%) 0 0/20px 20px;padding:10px;margin-top:15px">
+    <canvas id="cutoutCanvas" style="width:100%;touch-action:none"></canvas>
+  </div>
+
+  <p>
+    <button onclick="downloadCutout()">Download Transparent PNG</button>
+  </p>
+  <p id="cutoutStatus">Choose an image to begin.</p>
+</section>
+
+<script>
+const canvas = document.getElementById('cutoutCanvas');
+const ctx = canvas.getContext('2d');
+let original = null;
+let tool = 'erase';
+let drawing = false;
+let history = [];
+
+function setTool(t) {
+  tool = t;
+  document.getElementById('cutoutStatus').textContent =
+    t === 'erase' ? 'Erase mode selected' : 'Restore mode selected';
+}
+
+document.getElementById('cutoutFile').onchange = function(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  const img = new Image();
+  img.onload = () => {
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    original = document.createElement('canvas');
+    original.width = canvas.width;
+    original.height = canvas.height;
+    original.getContext('2d').drawImage(img, 0, 0);
+    ctx.drawImage(original, 0, 0);
+    history = [];
+    document.getElementById('cutoutStatus').textContent =
+      'Image loaded. Use Erase or Restore.';
+  };
+  img.src = URL.createObjectURL(file);
+};
+
+function saveHistory() {
+  if (!original) return;
+  history.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+  if (history.length > 15) history.shift();
+}
+
+function position(e) {
+  const r = canvas.getBoundingClientRect();
+  return {
+    x: (e.clientX - r.left) * canvas.width / r.width,
+    y: (e.clientY - r.top) * canvas.height / r.height
+  };
+}
+
+canvas.addEventListener('pointerdown', e => {
+  if (!original) return;
+  drawing = true;
+  saveHistory();
+  canvas.setPointerCapture(e.pointerId);
+  paint(e);
+});
+
+canvas.addEventListener('pointermove', e => {
+  if (drawing) paint(e);
+});
+
+canvas.addEventListener('pointerup', () => drawing = false);
+canvas.addEventListener('pointercancel', () => drawing = false);
+
+function paint(e) {
+  const p = position(e);
+  const size = Number(document.getElementById('brushSize').value);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, size, 0, Math.PI * 2);
+
+  if (tool === 'erase') {
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fill();
+  } else {
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.clip();
+    ctx.drawImage(original, 0, 0);
+  }
+  ctx.restore();
+}
+
+function undoCutout() {
+  if (history.length) ctx.putImageData(history.pop(), 0, 0);
+}
+
+function resetCutout() {
+  if (!original) return;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(original, 0, 0);
+  history = [];
+}
+
+function downloadCutout() {
+  if (!original) return;
+  const a = document.createElement('a');
+  a.download = 'gabbro-transparent-cutout.png';
+  a.href = canvas.toDataURL('image/png');
+  a.click();
+}
+</script>
 </body>
 </html>
