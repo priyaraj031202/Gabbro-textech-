@@ -302,70 +302,56 @@ function message(text){
   status.textContent = text;
 }
 
-fileInput.addEventListener("change", function(){
+fileInput.addEventListener("change", function(event) {
+    const file = event.target.files[0];
 
-  const file = this.files && this.files[0];
+    if (!file) return;
 
-  if(!file){
-    message("Please select an image.");
-    return;
-  }
+    cutoutStatus.textContent = "Loading image...";
 
-  if(!file.type.startsWith("image/")){
-    message("Please choose a valid image.");
-    return;
-  }
-
-  const reader = new FileReader();
-
-  reader.onload = function(event){
-
+    const imageURL = URL.createObjectURL(file);
     const img = new Image();
 
-    img.onload = function(){
+    img.onload = function() {
+        try {
+            const maxSize = 2000;
+            const ratio = Math.min(
+                1,
+                maxSize / Math.max(img.width, img.height)
+            );
 
-      const maxDimension = 2000;
-      const scale = Math.min(
-        1,
-        maxDimension / Math.max(img.naturalWidth,img.naturalHeight)
-      );
+            cutoutCanvas.width = Math.round(img.width * ratio);
+            cutoutCanvas.height = Math.round(img.height * ratio);
 
-      canvas.width = Math.round(img.naturalWidth * scale);
-      canvas.height = Math.round(img.naturalHeight * scale);
+            ctx.clearRect(
+                0, 0,
+                cutoutCanvas.width,
+                cutoutCanvas.height
+            );
 
-      originalImage = document.createElement("canvas");
-      originalImage.width = canvas.width;
-      originalImage.height = canvas.height;
+            ctx.drawImage(
+                img,
+                0,
+                0,
+                cutoutCanvas.width,
+                cutoutCanvas.height
+            );
 
-      const originalCtx = originalImage.getContext("2d");
+            originalImage = img;
+            cutoutStatus.textContent = "Image loaded successfully!";
+        } catch (error) {
+            cutoutStatus.textContent = "Preview error: " + error.message;
+        }
 
-      originalCtx.drawImage(
-        img,0,0,canvas.width,canvas.height
-      );
-
-      ctx.clearRect(0,0,canvas.width,canvas.height);
-      ctx.drawImage(originalImage,0,0);
-
-      history = [];
-
-      message("Image loaded successfully. Select Erase or Restore.");
-
-      URL.revokeObjectURL(img.src);
+        URL.revokeObjectURL(imageURL);
     };
 
-    img.onerror = function(){
-      message("Unable to display this image. Try another image.");
+    img.onerror = function() {
+        cutoutStatus.textContent = "Unable to read this image.";
+        URL.revokeObjectURL(imageURL);
     };
 
-    img.src = event.target.result;
-  };
-
-  reader.onerror = function(){
-    message("Unable to read the selected image.");
-  };
-
-  reader.readAsDataURL(file);
-
+    img.src = imageURL;
 });
 
 function saveHistory(){
